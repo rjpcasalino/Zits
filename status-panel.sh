@@ -351,9 +351,10 @@ panel_vol() {
     local node_name
     node_name=$(wpctl inspect "$id" 2>/dev/null | awk -F'"' '/node\.name/ {print $2; exit}')
     case "${node_name:-$name}" in
-      *usb*|*"USB Composite"*) label="USB Speakers ($name)" ;;
-      *bluez*)                 label="Bluetooth ($name)" ;;
-      *pci*|*"Starship"*)      label="Receiver — Mini-Jack ($name)" ;;
+      *Jieli*|*"USB Composite"*|*"USB Speakers"*) label="USB Speakers ($name)" ;;
+      *BurrBrown*|*"PCM2900"*)                    label="Turntable USB CODEC ($name)" ;;
+      *bluez*)                                    label="Bluetooth ($name)" ;;
+      *pci*|*"Starship"*)                         label="Receiver — Mini-Jack ($name)" ;;
     esac
 
     if [ "$is_def" = "*" ]; then

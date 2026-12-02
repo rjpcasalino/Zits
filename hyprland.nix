@@ -542,7 +542,10 @@ in
   # target. This option is a list, so it merges with the upstream
   # graphical-session.target entry rather than replacing it; the unused
   # symlink is harmless because that target stays inactive.
-  systemd.user.services.hypridle.wantedBy = [ "hyprland-session.target" ];
+  systemd.user.services.hypridle = {
+    wantedBy = [ "hyprland-session.target" ];
+    unitConfig.ConditionEnvironment = "HYPRLAND_INSTANCE_SIGNATURE";
+  };
 
   # hyprlauncher daemon, started with the session so toggling the launcher
   # (hyprlauncher -t) or opening a dmenu panel (hyprlauncher --dmenu) over
@@ -744,6 +747,9 @@ EOF
                 "fadeLayersOut, 0",
                 "fadePopups, 0"
             }
+        },
+        misc = {
+            bell_sound = "none",
         },
     })
 

@@ -27,7 +27,7 @@ DEFAULT_URL = os.environ.get("DLNA_URL", "http://127.0.0.1:8200").rstrip("/")
 KNOWN_HOSTS = {
     "localhost": "http://127.0.0.1:8200",
     "zits": "http://127.0.0.1:8200",
-    "bufflehead": "http://192.168.12.93:8200",
+    "bufflehead": "http://192.168.12.122:8200",
 }
 FALLBACK_DIRS = [
     "/mnt/mybook",

@@ -32,6 +32,8 @@
       "speakers" = "audio-switch speakers";
       "receiver" = "audio-switch receiver";
       "audio-toggle" = "audio-switch toggle";
+      "dns-rock" = "sudo resolvectl dns enp13s0f2u1u1 192.168.12.80 192.168.12.122 && sudo resolvectl domain enp13s0f2u1u1 '~.' 'home.arpa' && sudo resolvectl default-route wlan0 false && sudo resolvectl flush-caches && echo 'DNS -> rock (192.168.12.80) + bufflehead failover (192.168.12.122)'";
+      "dns-default" = "sudo resolvectl revert enp13s0f2u1u1 && sudo resolvectl revert wlan0 && sudo resolvectl flush-caches && echo 'DNS -> DHCP default'";
       "zits" = "sudo nixos-rebuild switch --flake .#zits";
     };
 

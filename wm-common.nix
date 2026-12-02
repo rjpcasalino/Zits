@@ -269,7 +269,7 @@ let
     cmd="''${1:-toggle}"
     case "$cmd" in
       speakers|usb)
-        if id=$(find_sink_id "usb|Jieli"); then
+        if id=$(find_sink_id "Jieli|USB Speakers"); then
           wpctl set-default "$id"
           echo "Switched audio output to: USB Speakers (sink $id)"
         else
@@ -298,7 +298,7 @@ let
       toggle)
         cur=$(current_sink_name)
         case "$cur" in
-          *usb*)
+          *Jieli*)
             exec "$0" receiver
             ;;
           *)

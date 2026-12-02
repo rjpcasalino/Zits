@@ -11,13 +11,16 @@
     ./hyprland.nix
     ./tinywl.nix
     ./foot.nix
+    ./borg.nix
   ];
 
   ## boot ##
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
   boot.kernelPackages = pkgs.linuxPackages_latest;
-  boot.kernelModules = [ "kvm-amd" "k10temp" "sg" "nct6775" "8852bu" ];
+  boot.kernelModules = [ "kvm-amd" "k10temp" "sg" "nct6775" ];
+  zramSwap.enable = true;
+  fileSystems."/boot".options = [ "fmask=0077" "dmask=0077" ];
   boot.extraModulePackages = [ ];
   boot.extraModprobeConfig = ''
   '';
@@ -101,9 +104,12 @@
     backup-diary-service = {
       path = [
         pkgs.openssh
+        pkgs.rsync
       ];
       script = ''
-        scp /home/rjpc/diary.merged rjpc@nemo.home.arpa:~
+        scp /home/rjpc/writing/diary.uniq rjpc@nemo.home.arpa:~ || true
+        scp /home/rjpc/writing/diary.uniq rjpc@192.168.12.80:/vault/zits/diary/ || true
+        rsync -av --exclude="result*" --exclude=".git" /etc/nixos/ rjpc@192.168.12.80:/vault/zits/nixos/ || true
       ''
       ;
       serviceConfig = {
@@ -166,16 +172,35 @@
   # ollama
   services.ollama = {
     enable = true;
+    host = "0.0.0.0";
+    port = 11434;
     package = pkgs.ollama-rocm;
     rocmOverrideGfx = "11.0.0";
+    # Models live on the /slammy NVMe (the root drive was filling up).
+    user = "ollama";
+    home = "/slammy/ollama";
+    modelsDir = "/slammy/ollama/models";
     environmentVariables = {
       OLLAMA_DEBUG = "1";
-      OLLAMA_HOST = "0.0.0.0";
+      OLLAMA_FLASH_ATTENTION = "1";
+      OLLAMA_KV_CACHE_TYPE = "q8_0";
+      OLLAMA_KEEP_ALIVE = "5m";
+      OLLAMA_CONTEXT_LENGTH = "16384";
+      OLLAMA_GPU_OVERHEAD = "4294967296";
+      # Enforce the same 4 GiB VRAM headroom inside Ollama 0.40+'s llama-server fitter,
+      # and disallow multi-model / multi-slot KV cache multiplication on the shared desktop GPU.
+      LLAMA_ARG_FIT = "on";
+      LLAMA_ARG_FIT_TARGET = "4096";
+      OLLAMA_MAX_LOADED_MODELS = "1";
+      OLLAMA_NUM_PARALLEL = "1";
       HCC_AMDGPU_TARGET = "gfx1100";
     };
   };
 
-  services.redshift.enable = true; # not in Wayland
+  systemd.services.ollama.unitConfig.RequiresMountsFor = [ "/slammy" ];
+  systemd.services.ollama.after = [ "display-manager.service" ];
+
+  services.redshift.enable = false; # not in Wayland
   location.latitude = 47.608013;
   location.longitude = -122.335167;
 
@@ -200,18 +225,23 @@
   services.openssh.enable = true;
   services.openssh.allowSFTP = true;
   services.openssh.settings.X11Forwarding = false;
+  services.openssh.settings.PasswordAuthentication = false;
+  services.openssh.settings.KbdInteractiveAuthentication = false;
+  services.openssh.settings.PermitRootLogin = "no";
+  services.resolved.settings.Resolve.LLMNR = "false";
+  services.resolved.settings.Resolve.MulticastDNS = "false";
   # #
 
   ## MINIDLNA
   services.minidlna = {
     enable = true;
     openFirewall = true;
-    settings.media_dir = [ "/mnt/mybook" "/mnt/elements" "/mnt/toshiba" ];
+    settings.media_dir = [ "/mnt/elements" "/mnt/toshiba" ];
     settings.inotify = "yes";
   };
   systemd.services.minidlna = {
-    after = [ "mnt-mybook.mount" "mnt-elements.mount" "mnt-toshiba.mount" ];
-    wants = [ "mnt-mybook.mount" "mnt-elements.mount" "mnt-toshiba.mount" ];
+    after = [ "mnt-elements.mount" "mnt-toshiba.mount" ];
+    wants = [ "mnt-elements.mount" "mnt-toshiba.mount" ];
   };
   ##
 
@@ -278,12 +308,29 @@
   };
   # #
 
+  # Power Management & Performance #
+  powerManagement.cpuFreqGovernor = "powersave";
+
   # Networking #
   networking.useNetworkd = true;
   systemd.network.enable = true;
   systemd.network.wait-online.enable = false;
   networking.interfaces.enp13s0f2u1u1.useDHCP = true;
   networking.interfaces.wlan0.useDHCP = true;
+  systemd.network.networks."40-enp13s0f2u1u1" = {
+    dhcpV4Config.RouteMetric = 100;
+    ipv6AcceptRAConfig.RouteMetric = 100;
+    routes = [
+      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.103"; GatewayOnLink = true; Metric = 100; }
+    ];
+  };
+  systemd.network.networks."40-wlan0" = {
+    dhcpV4Config.RouteMetric = 600;
+    ipv6AcceptRAConfig.RouteMetric = 600;
+    routes = [
+      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.103"; GatewayOnLink = true; Metric = 600; }
+    ];
+  };
   networking.hostName = "zits";
   networking.enableIPv6 = true;
   networking.wireless = {
@@ -313,21 +360,18 @@
   # not sure this extraHosts stuff is even working?
   networking.extraHosts = ''
     172.17.0.1 host.docker.internal
+    192.168.12.80 rock.home.arpa rock
     0.0.0.0 www.asusrouter.com
   '';
 
   # Firewall
   networking.firewall.enable = true;
   # synergy is 24800; but we do not use synergy anymore
-  networking.firewall.allowedTCPPorts = [ ];
+  # 11434: Ollama API, 8188: ComfyUI Diffusion
+  networking.firewall.allowedTCPPorts = [ 11434 8188 ];
   # https://datatracker.ietf.org/doc/html/rfc6056
   # allows tftp
-  networking.firewall.allowedUDPPortRanges = [
-    {
-      from = 0;
-      to = 65535;
-    }
-  ];
+  # networking.firewall.allowedUDPPortRanges = [ { from = 0; to = 65535; } ];
   # #
 
   # CUPS and SANE #
@@ -423,6 +467,39 @@
   # X11 et al #
   hardware.graphics.enable = true;
   hardware.amdgpu.opencl.enable = true;
+  hardware.amdgpu.overdrive.enable = true;
+  services.lact.enable = true;
+  # Use raw YAML text instead of services.lact.settings because pkgs.formats.yaml
+  # quotes numeric map keys ('50'), whereas lactd expects integer keys (i32) in curve:.
+  environment.etc."lact/config.yaml".text = ''
+    version: 7
+    daemon:
+      log_level: info
+      admin_group: wheel
+      disable_clocks_cleanup: false
+    apply_settings_timer: 5
+    gpus:
+      1002:744C-1002:1002-0000:0d:00.0:
+        fan_control_enabled: true
+        fan_control_settings:
+          mode: curve
+          temperature_key: junction
+          interval_ms: 500
+          spindown_delay_ms: 5000
+          change_threshold: 2
+          # RDNA3 requires exactly 5 curve points (temp C -> duty 0.0..1.0)
+          curve:
+            50: 0.25
+            68: 0.50
+            80: 0.75
+            90: 0.90
+            98: 1.0
+        power_cap: 231.0
+        voltage_offset: -50
+  '';
+  systemd.services.lactd.restartTriggers = [
+    config.environment.etc."lact/config.yaml".source
+  ];
   hardware.graphics.extraPackages = [
     pkgs.rocmPackages.clr.icd
     pkgs.rocmPackages.hipblaslt
@@ -490,7 +567,16 @@
     flags = [ "--all, --volumes" ];
   };
   virtualisation.podman.enable = false;
-  virtualisation.libvirtd.enable = false;
+  virtualisation.libvirtd = {
+    enable = true;
+    qemu = {
+      package = pkgs.qemu_kvm;
+      runAsRoot = true;
+      swtpm.enable = true;
+    };
+  };
+  virtualisation.spiceUSBRedirection.enable = true;
+  programs.virt-manager.enable = true;
   virtualisation.virtualbox.host.enable = false;
   # #
 
@@ -503,8 +589,14 @@
     awscli2
     bluez-tools
     bc
+    btrfs-progs
     curl
     cmake
+    quickemu
+    virt-viewer
+    drawterm-wayland
+    talosctl
+    kubectl
     # https://github.com/nix-community/colmena
     colmena
     inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
@@ -518,10 +610,12 @@
     feh
     ffmpeg-full
     fortune
+    gh
     inputplug
     go
     gopls
     grpcui
+    jq
     lact
     libreoffice
     makemkv # WARNING got 525 SSL Handshake failed...
@@ -530,6 +624,7 @@
     nixpkgs-review
     pamixer
     pciutils
+    poppler-utils
     rpi-imager
     ripgrep
     screen
@@ -570,12 +665,26 @@
     mons
     mpv-unwrapped # see overlays
     (pkgs.writeScriptBin "mplay" (builtins.readFile ./mplay.py))
-    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode
-    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode-desktop
+    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode2
     overskride
     polybar
     p11-kit
-    python3
+    (python3.withPackages (ps: with ps; [
+      mcp
+      beautifulsoup4
+      markdownify
+      requests
+      httpx
+    ]))
+    (pkgs.writeShellScriptBin "mcp-kiwix" ''
+      exec python3 /home/rjpc/.local/share/mcp-servers/kiwix/mcp_kiwix.py "$@"
+    '')
+    (pkgs.writeShellScriptBin "mcp-sentinel" ''
+      exec python3 /home/rjpc/.local/share/mcp-servers/sentinel/mcp_sentinel.py "$@"
+    '')
+    (pkgs.writeShellScriptBin "mcp-fetch" ''
+      exec python3 /home/rjpc/.local/share/mcp-servers/fetch/mcp_fetch.py "$@"
+    '')
     sshfs
     sops
     (vscode-with-extensions.override {
@@ -609,6 +718,8 @@
       "cdrom"
       "dialout"
       "docker"
+      "kvm"
+      "libvirtd"
       "lp"
       "lxd"
       "scanner"
@@ -617,6 +728,15 @@
       "seat"
     ];
     shell = "${pkgs.zsh}${pkgs.zsh.shellPath}";
+    openssh.authorizedKeys.keys = [
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDSyXlhHmdEqtgjmaai2E1LLswqBh+PiNMiArJbci/hzAGvc6k3LfTwIic4o7nrTxBrF/IGJ0C9fPuFVq0k2qcKOICgte9Ff4stzlAt07VoSpK36GySEO7xuUM9izFy5f12cWU2JUJ75PkdB2RAQz30iPWouW5GFjQlYQEi7mOqSijYBkf7FAwDZXgr3XCRUx4/2t5riJOK7Xe3wQrPEp7TMvzDgxt33OAByoymqC4klMni+HmYjPEMFZU20M7AwXN0PHilc3u3lOWVmLSEqNPwNmo3VHmD5teUpuQTdQSX9933PNfM68Cga806Dktn7QghAcTVSL70oLelAGtdPNWqnazEO2O4jYGkCEn08BzNOn2PEvJZN/CmFRYkLfWpxcOUh74EnYziTkhNTWuNGBlf5mOkBX/cqk2idGmk/XlRGnlmlmthp6eXsYsRCce98kXzcle1fYuTM7t+jvtCxRs2p/EqbVKVx6mV1mITABuITZy+H/Bz//Vm7WScHRKLj7Fa2X5z6jcP/80eNB/t9T0TFda1zF1Ng0HDfZBN61hwbBKrRHAh/vLT8yWviJtW/2oRdUwUdb0Q/kVLsv8MPjVq2t3bXIXNSy4pkdblnzVgmjZxqqYktOVtSrXf2Tj5CHLlN+LX5/eOauZ3oFCBBEB9/bQgE5isdWuxM8jBKVEBfQ== root@wyvern.home.arpa"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILholwnT7Oplq6htidYfkxf8Z/aSpaSW6yU3YENQm3FC rjpc@zerocool"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJNo24kFmOht87GEejqv4uWquucROWu4Fw8v8JaElomJ rjpc@alphonse"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDRD43YeRHIv/H4S8Hj9bw0uoGRo0W9mCMMOZvtHPBLi rjpc@air"
+      "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCvODA0utimDS5vMsmJ8JpcR9VWRIcb8mMPVm5MNZZkvqqnlqSIu0N98aHQJkp3rWEAYHCUWGSDYRi4qjdJ2p/llQSINrZhUwgUWukdUxOwU7Ru0bMZ7aBBoUXjgFFZLF1WlKVETW/wy3O39zb3L/MSTJIrAwwI3trNcqln3EEOix7cyfZteL8FbdTtus0vVAyi5iiqOcx9gv+jGAagxhd7Yh0pWo0a6MZb0sDDbHN8tXC21RFYBKa6IMmJQ505gx0N76bSb6xmSSaH1nb2khttBkT8sdu57uagnE4foDz00hSuBpOrIgawPMTyuyX2hvuDfchHet+/XBzOXH4eudHw92AE2m99cFHgrQuE9aMXN4a/iM3g/3ig1kU86GKaVWg1llzJ3oTjEBNzLXAb2zt9ZBAmkCwd+EF+n35mqD0UiIclyuTgZzUbmF7LCM/tUDaFOSl6PbY0tW6FcN26aFsWEgreTZ6edALKNO/bG7jlCxA+MxAoYgUbdp2Aa5Ywcu76nBECesvQRFaw4khF/+Lj39izA1pwenWM7fVSbX5DF3S0XwTA2OZINIxcVnE48+vup2NH8Oy27Kkc5j7MnlmueRUb9ptvUqk+vTZ49qnxipabp729q+fojoAENUz0xeQugDwVXPBBXTJGg29DYdsUYOxbIvkgY0QQmcKF6snaOw== rjpc@x13s"
+    ];
   };
+  security.pki.certificateFiles = [ ./certs/rock-ca.crt ];
+
   system.stateVersion = "22.11";
 }

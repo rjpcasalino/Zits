@@ -179,10 +179,11 @@ collect() {
     VOL_PCT=$(printf '%s' "$VOL_RAW" | awk '{print int($2 * 100)"%"}')
     SINK_NAME=$(wpctl inspect @DEFAULT_SINK@ 2>/dev/null | awk -F'"' '/node\.name/ {print $2; exit}')
     case "${SINK_NAME:-}" in
-      *usb*)   SINK_TAG=" [USB]" ;;
-      *bluez*) SINK_TAG=" [BT]" ;;
-      *pci*)   SINK_TAG=" [RCV]" ;;
-      *)       SINK_TAG="" ;;
+      *Jieli*)     SINK_TAG=" [USB]" ;;
+      *BurrBrown*) SINK_TAG=" [TT]" ;;
+      *bluez*)     SINK_TAG=" [BT]" ;;
+      *pci*)       SINK_TAG=" [RCV]" ;;
+      *)           SINK_TAG="" ;;
     esac
     if [[ "$VOL_RAW" == *"[MUTED]"* ]]; then
       VOL=$(span "$WM_C_RED" "${VOL_PCT}${SINK_TAG} (MUTED)")
