@@ -315,16 +315,53 @@
   networking.useNetworkd = true;
   systemd.network.enable = true;
   systemd.network.wait-online.enable = false;
-  networking.interfaces.enp13s0f2u1u1.useDHCP = true;
-  networking.interfaces.wlan0.useDHCP = true;
-  systemd.network.networks."40-enp13s0f2u1u1" = {
-    dhcpV4Config.RouteMetric = 100;
-    ipv6AcceptRAConfig.RouteMetric = 100;
+  # Bridge enp13s0f2u1u1 (LAN uplink) + enp10s0 (Pi 4 kiosk) into br0
+  systemd.network.netdevs."20-br0" = {
+    netdevConfig = {
+      Kind = "bridge";
+      Name = "br0";
+      MACAddress = "44:67:52:26:2f:54";
+    };
+  };
+  systemd.network.networks."30-br0-uplink" = {
+    matchConfig.Name = "enp13s0f2u1u1";
+    networkConfig.Bridge = "br0";
+    linkConfig.RequiredForOnline = "enslaved";
+  };
+  systemd.network.networks."30-br0-lan-port" = {
+    matchConfig.Name = "enp10s0";
+    networkConfig.Bridge = "br0";
+    linkConfig.RequiredForOnline = "no";
+  };
+  systemd.network.networks."40-br0" = {
+    matchConfig.Name = "br0";
+    address = [ "2001:470:b:68e::58/64" ];
+    networkConfig = {
+      DHCP = "yes";
+      DNS = [ "192.168.12.122" "192.168.12.80" ];
+      Domains = [ "home.arpa" "~." ];
+      DNSDefaultRoute = true;
+    };
+    dhcpV4Config = {
+      ClientIdentifier = "mac";
+      RouteMetric = 100;
+      UseDNS = false;
+    };
+    ipv6AcceptRAConfig = {
+      RouteMetric = 100;
+      UseDNS = false;
+    };
     routes = [
       { Destination = "192.168.14.0/24"; Gateway = "192.168.12.103"; GatewayOnLink = true; Metric = 100; }
     ];
   };
+  networking.interfaces.wlan0.useDHCP = true;
   systemd.network.networks."40-wlan0" = {
+    matchConfig.Name = pkgs.lib.mkForce "wlan*";
+    networkConfig = {
+      DHCP = pkgs.lib.mkForce "yes";
+      DNSDefaultRoute = false;
+    };
     dhcpV4Config.RouteMetric = 600;
     ipv6AcceptRAConfig.RouteMetric = 600;
     routes = [
@@ -333,6 +370,15 @@
   };
   networking.hostName = "zits";
   networking.enableIPv6 = true;
+  # Prefer IPv4 (br0 CenturyLink fiber) over IPv6 (wlan0 1AngryPerson Wi-Fi) for dual-stack hosts;
+  # IPv6-only hosts and explicit -6 requests still route over wlan0.
+  networking.getaddrinfo.precedence = {
+    "::1/128" = 50;
+    "::/0" = 40;
+    "2002::/16" = 30;
+    "::/96" = 20;
+    "::ffff:0:0/96" = 100;
+  };
   networking.wireless = {
     iwd.enable = true;
     iwd.settings = {
@@ -584,6 +630,7 @@
   environment.pathsToLink = [ "/share/zsh" ];
   environment.wordlist.enable = true;
   environment.systemPackages = with pkgs; [
+    mailutils
     age
     arandr
     awscli2
@@ -660,6 +707,7 @@
     gnumake
     google-chrome
     antigravity-cli
+    antigravity-fhs
     libaacs
     libbluray
     mons
@@ -737,6 +785,26 @@
     ];
   };
   security.pki.certificateFiles = [ ./certs/rock-ca.crt ];
+
+  services.glances = {
+    enable = true;
+    openFirewall = true;
+  };
+
+  ## LAN UNIX MAIL SERVER (OpenSMTPD -> ~/Maildir, read with `mail`)
+  environment.variables.MAIL = "$HOME/Maildir";
+  services.opensmtpd = {
+    enable = true;
+    setSendmail = true;
+    serverConfiguration = ''
+      listen on lo
+      listen on br0 port 25
+      action "local" maildir
+      match from local for local action "local"
+      match from src 192.168.12.0/24 for domain { "zits", "zits.home.arpa" } action "local"
+    '';
+  };
+  networking.firewall.interfaces.br0.allowedTCPPorts = [ 25 ];
 
   system.stateVersion = "22.11";
 }
