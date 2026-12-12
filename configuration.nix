@@ -370,15 +370,6 @@
   };
   networking.hostName = "zits";
   networking.enableIPv6 = true;
-  # Prefer IPv4 (br0 CenturyLink fiber) over IPv6 (wlan0 1AngryPerson Wi-Fi) for dual-stack hosts;
-  # IPv6-only hosts and explicit -6 requests still route over wlan0.
-  networking.getaddrinfo.precedence = {
-    "::1/128" = 50;
-    "::/0" = 40;
-    "2002::/16" = 30;
-    "::/96" = 20;
-    "::ffff:0:0/96" = 100;
-  };
   networking.wireless = {
     iwd.enable = true;
     iwd.settings = {
