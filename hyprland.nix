@@ -765,6 +765,10 @@ EOF
     hl.bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd("hyprlauncher -f math"))
     hl.bind(mainMod .. " + slash",  hl.dsp.exec_cmd("${panel} --section binds"))
 
+    -- Monitor DDC/CI input switching (Mon 1 = Left, Mon 2 = Right)
+    hl.bind(mainMod .. " + F1", hl.dsp.exec_cmd("/home/rjpc/.local/bin/mon-input 1"))
+    hl.bind(mainMod .. " + F2", hl.dsp.exec_cmd("/home/rjpc/.local/bin/mon-input 2"))
+
     -- Focus: arrows, plus vim hjkl (H/L/K/J mirror left/right/up/down).
     local focus_dirs = {
         { "left",  { "left", "H" } },

@@ -32,8 +32,6 @@
       "speakers" = "audio-switch speakers";
       "receiver" = "audio-switch receiver";
       "audio-toggle" = "audio-switch toggle";
-      "dns-rock" = "sudo resolvectl dns br0 192.168.12.122 192.168.12.80 && sudo resolvectl domain br0 '~.' 'home.arpa' && sudo resolvectl flush-caches && sudo resolvectl reset-server-features && echo 'DNS -> bufflehead (192.168.12.122) + rock (192.168.12.80)'";
-      "dns-default" = "sudo resolvectl revert br0 && sudo resolvectl flush-caches && sudo resolvectl reset-server-features && echo 'DNS -> br0 default'";
       "zits" = "sudo nixos-rebuild switch --flake .#zits";
     };
 

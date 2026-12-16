@@ -93,7 +93,7 @@
       options = "--delete-older-than 14d";
     };
     extraOptions = ''
-      experimental-features = nix-command flakes auto-allocate-uids wasm-builtin
+      experimental-features = nix-command flakes auto-allocate-uids
     '';
   };
   services.journald.settings.Journal.SystemMaxUse = "500M";
@@ -221,6 +221,9 @@
   i18n.defaultLocale = "en_US.UTF-8";
   # #
 
+  # Enable DDC/CI (i2c-dev) for software monitor input/brightness control via ddcutil
+  hardware.i2c.enable = true;
+
   # Enable the OpenSSH daemon.
   services.openssh.enable = true;
   services.openssh.allowSFTP = true;
@@ -316,6 +319,8 @@
   systemd.network.enable = true;
   systemd.network.wait-online.enable = false;
   # Bridge enp13s0f2u1u1 (LAN uplink) + enp10s0 (Pi 4 kiosk) into br0
+  # Prevent br_netfilter (loaded by Docker/libvirt) from dropping bridged IPv6 frames for porthole
+  boot.kernel.sysctl."net.bridge.bridge-nf-call-ip6tables" = 0;
   systemd.network.netdevs."20-br0" = {
     netdevConfig = {
       Kind = "bridge";
@@ -352,7 +357,7 @@
       UseDNS = false;
     };
     routes = [
-      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.103"; GatewayOnLink = true; Metric = 100; }
+      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.72"; GatewayOnLink = true; Metric = 100; }
     ];
   };
   networking.interfaces.wlan0.useDHCP = true;
@@ -365,7 +370,7 @@
     dhcpV4Config.RouteMetric = 600;
     ipv6AcceptRAConfig.RouteMetric = 600;
     routes = [
-      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.103"; GatewayOnLink = true; Metric = 600; }
+      { Destination = "192.168.14.0/24"; Gateway = "192.168.12.72"; GatewayOnLink = true; Metric = 600; }
     ];
   };
   networking.hostName = "zits";
@@ -621,6 +626,7 @@
   environment.pathsToLink = [ "/share/zsh" ];
   environment.wordlist.enable = true;
   environment.systemPackages = with pkgs; [
+    ddcutil
     mailutils
     age
     arandr
@@ -757,6 +763,7 @@
       "cdrom"
       "dialout"
       "docker"
+      "i2c"
       "kvm"
       "libvirtd"
       "lp"
@@ -788,8 +795,8 @@
     enable = true;
     setSendmail = true;
     serverConfiguration = ''
-      listen on lo
-      listen on br0 port 25
+      listen on 0.0.0.0 port 25
+      listen on ::1 port 25
       action "local" maildir
       match from local for local action "local"
       match from src 192.168.12.0/24 for domain { "zits", "zits.home.arpa" } action "local"
