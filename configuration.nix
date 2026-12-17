@@ -358,6 +358,7 @@
     };
     routes = [
       { Destination = "192.168.14.0/24"; Gateway = "192.168.12.72"; GatewayOnLink = true; Metric = 100; }
+      { Destination = "192.168.8.0/24"; Gateway = "192.168.12.178"; GatewayOnLink = true; Metric = 100; }
     ];
   };
   networking.interfaces.wlan0.useDHCP = true;
